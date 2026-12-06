@@ -1,0 +1,103 @@
+# Antigravity iOS 模拟器侧边栏插件（iOS Simulator Pane）
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-green?style=flat-square)](./LICENSE)
+[![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Xcode-555?style=flat-square)](#环境要求)
+[![Antigravity Plugin](https://img.shields.io/badge/Antigravity-Side%20Pane%20Plugin-4285F4?style=flat-square)](#安装方式)
+
+[English](./README.md) · **简体中文**
+
+> 作者：**湖森堡 (Hooosberg)** —— 独立开发者，专注 AI 工具链与本地优先软件。  
+> 个人博客与开发日志：**[hooosberg.com](https://hooosberg.com)** · GitHub：**[@hooosberg](https://github.com/hooosberg)**
+
+面向 macOS 端 **Antigravity** 的轻量级**无头 iOS 模拟器侧边栏插件**。通过 `CoreSimulator` `IOSurface` 直接将已启动的 iOS 模拟器画面投射到 Antigravity 侧边栏（无需弹出 `Simulator.app` 窗口），支持鼠标触控与硬件按键转发，并内置**单机单实例 FIFO 交通管制（`sim-gate`）**，避免多个并发对话同时拉起多台模拟器拖垮内存（特别适合 Apple M1 16GB 等轻薄本）。
+
+<p align="center">
+  <img src="./assets/screenshot.png" alt="Antigravity iOS 模拟器侧边栏插件截图" width="460" />
+</p>
+
+## 核心特性
+
+- **无头实时投屏（`sim-capture`）**：直接读取 `CoreSimulator` `IOSurface` 帧缓冲并在 GPU 侧缩放到侧边栏分辨率，无需启动 `Simulator.app`。支持 `15 / 20 / 30 / 60 fps` 帧率上限、静止画面自动降为 `0 fps`、空闲自动休眠释放资源。
+- **实时触控与硬件按键（`sim-input`）**：通过 `SimulatorKit` Indigo HID 注入点击、拖动、滑动、Home 键、锁屏/唤醒、旋转以及一键截图。
+- **模拟器独立静音（`sim-mute`）**：基于 macOS CoreAudio Process Tap（`CATapMuted`）仅静音当前模拟器进程音频，不影响 Mac 系统音量与其他应用。
+- **单机交通管制（`sim-gate`）**：跨多个并发聊天与项目强制限制**同时最多运行 1 台模拟器**，支持 FIFO 自动排队、同设备热移交（免重启）、空闲自动关机以及异常崩溃死锁自愈。
+- **折叠屏 `iPhone Duo` 控制（`sim-duo-helper`）**：支持内外屏切换、快捷姿态按钮（`0° / 90° / 180°`）、连续铰链滑块与双屏触控路由。
+- **零第三方 npm 运行依赖**：纯 Node.js ESM + 本地编译的原生 Swift / Objective-C 辅助程序，100% 本地运行。
+
+## 环境要求
+
+- **macOS**（Apple Silicon 或 Intel；独立静音功能需 macOS 14.2+）
+- **Xcode** 与命令行工具（`xcrun simctl`、`swiftc`、`clang`）
+- **Node.js** 20+
+- **Antigravity**（支持本地插件）
+
+## 安装方式
+
+```bash
+git clone https://github.com/hooosberg/ios-simulator-pane.git
+cd ios-simulator-pane
+./scripts/install.sh
+```
+
+安装脚本会自动在本地编译原生辅助程序（`sim-capture`、`sim-input`、`sim-mute`），将插件安装到 `~/.gemini/config/plugins/ios-simulator-pane`，并在 `~/.local/bin/sim-gate` 创建交通管制命令行软链。
+
+确认 `~/.local/bin` 已加入 `PATH` 后，在 Antigravity 的 Plugins Manager 中启用 **iOS Simulator** 即可。
+
+## `sim-gate` 命令行用法
+
+建议在 Agent 或终端执行构建、安装、测试时统一通过 `sim-gate` 调度，代替直接裸跑 `xcrun simctl boot`：
+
+```bash
+# 推荐：FIFO 自动排队 -> 仅启动 1 台模拟器 -> 执行命令 -> 结束自动关机或同机热移交
+sim-gate run --owner "MyApp" --udid auto -- bash -c '
+  xcrun simctl launch "$SIM_UDID" com.example.MyApp
+'
+
+# 查看当前占用者、排队队列与本机已启动模拟器状态
+sim-gate status
+
+# 非阻塞探活（若被占用返回退出码 2 并输出当前占用者信息）
+sim-gate acquire --owner "MyApp" --udid auto --no-wait
+
+# 一键关闭全部模拟器并清空租约，立即释放内存
+sim-gate shutdown-all
+```
+
+## 目录结构
+
+```text
+ios-simulator-pane/
+├── plugin.json                        # Antigravity 插件清单
+├── assets/                            # 插件图标与 README 截图
+├── scripts/
+│   ├── build-helpers.sh               # 本地编译 macOS 原生辅助程序
+│   └── install.sh                     # 一键编译并安装插件与 sim-gate CLI
+├── skills/ios-simulator-pane/
+│   └── SKILL.md                       # Agent 使用规范与交通管制说明
+└── sidecars/ios_simulator/
+    ├── sidecar.json                   # Antigravity Sidecar UI 入口配置
+    ├── main.mjs                       # Sidecar 服务与生命周期管理
+    ├── sim-gate.mjs                   # 全局单实例 FIFO 交通管制模块
+    ├── test-sim-gate.mjs              # 并发排队与崩溃恢复自测套件
+    ├── index.html / app.js / styles.css
+    └── helpers/
+        ├── sim-capture.swift          # CoreSimulator IOSurface 帧流采集
+        ├── sim-input.m                # Indigo HID 触控与硬件按键注入
+        ├── sim-mute.m                 # CoreAudio Process Tap 独立静音
+        └── sim-duo-helper.m           # iPhone Duo 折叠屏铰链与触控助手
+```
+
+## 运行测试
+
+```bash
+node sidecars/ios_simulator/test-sim-gate.mjs
+```
+
+## 致谢
+
+- Indigo HID 协议格式参考：[facebook/idb](https://github.com/facebook/idb)（`FBSimulatorIndigoHID`）
+- 折叠屏铰链与多屏 HID 协议参考：[artemnovichkov/hinge](https://github.com/artemnovichkov/hinge) 与 [skarol/duoctl](https://github.com/skarol/duoctl)
+
+## 开源协议
+
+本项目基于 [MIT License](./LICENSE) 开源 © 2026 Hooosberg。

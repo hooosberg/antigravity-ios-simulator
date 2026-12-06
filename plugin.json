@@ -1,0 +1,12 @@
+{
+  "name": "ios-simulator-pane",
+  "displayName": "iOS Simulator",
+  "version": "1.0.0",
+  "description": "Live headless iOS Simulator viewer and touch controller in the Antigravity side pane for side-by-side iOS app development and testing.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Build and launch the current iOS app in the booted Simulator and open the iOS Simulator side pane",
+    "Take a Simulator screenshot and inspect the current screen layout",
+    "Switch to another iOS Simulator device and run UI smoke verification"
+  ]
+}

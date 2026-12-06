@@ -1,0 +1,16 @@
+# macOS
+.DS_Store
+._*
+
+# Runtime state & caches
+runtime/
+sidecars/ios_simulator/helpers/.cache/
+
+# Compiled native helper binaries (built locally via scripts/build-helpers.sh)
+sidecars/ios_simulator/helpers/sim-capture
+sidecars/ios_simulator/helpers/sim-input
+sidecars/ios_simulator/helpers/sim-mute
+
+# Node & logs
+node_modules/
+*.log

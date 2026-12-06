@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>iOS Simulator</title>
+  <script src="/preload.js"></script>
+  <link rel="stylesheet" href="/styles.css?v=20261204v7" />
+</head>
+<body>
+  <div class="shell">
+    <header class="toolbar">
+      <div class="device-row">
+        <span id="status-dot" class="dot offline" aria-hidden="true"></span>
+        <select id="device-select" class="device-select" aria-label="Simulator device"></select>
+        <button id="power-btn" class="btn primary" type="button" title="启动所选模拟器">启动</button>
+        <button id="reconnect-btn" class="btn" type="button" title="Reconnect Stream & Touch">重连</button>
+      </div>
+      <div class="actions-row">
+        <button id="home-btn" class="btn" type="button" title="Home Button">Home</button>
+        <button id="lock-btn" class="btn" type="button" title="Lock / Wake">锁屏</button>
+        <button id="rotate-btn" class="btn" type="button" title="切换横竖屏">旋转</button>
+        <button id="shot-btn" class="btn" type="button" title="Save Screenshot to Desktop">截图</button>
+        <button id="mute-btn" class="btn" type="button" title="静音模拟器（不影响 Mac 声音）">静音</button>
+        <select id="fps-select" class="fps-select" aria-label="最高帧率上限" title="最高帧率上限（M1 推荐 20fps，静止自动降为 0fps）">
+          <option value="60">60fps</option>
+          <option value="30">30fps</option>
+          <option value="20" selected>20fps</option>
+          <option value="15">15fps</option>
+        </select>
+        <span id="metrics" class="metrics">未启动</span>
+      </div>
+      <div id="gate-row" class="gate-row">
+        <span id="gate-badge" class="gate-badge idle" title="M1 单机交通管制：同一时刻最多允许运行 1 台模拟器">单机限1 · 空闲</span>
+        <select id="idle-shutdown-select" class="fps-select idle-select" aria-label="空闲自动关闭" title="无操作且无任务占用时自动关闭模拟器释放 M1 内存">
+          <option value="120000">2分自动关</option>
+          <option value="180000" selected>3分自动关</option>
+          <option value="300000">5分自动关</option>
+          <option value="600000">10分自动关</option>
+          <option value="0">不自动关</option>
+        </select>
+        <button id="shutdown-all-btn" class="btn danger" type="button" title="立即关闭全部模拟器并清空占用锁，释放内存">全关</button>
+      </div>
+      <div id="duo-row" class="duo-row hidden">
+        <span id="duo-screen-badge" class="duo-badge">外屏</span>
+        <button id="duo-close-btn" class="btn" type="button" title="合盖切换至外屏 (0°)">合盖</button>
+        <button id="duo-half-btn" class="btn" type="button" title="半折态 (90°)">半折</button>
+        <button id="duo-open-btn" class="btn" type="button" title="完全展开至内屏 (180°)">展开</button>
+        <input id="duo-hinge-slider" class="duo-slider" type="range" min="0" max="180" step="5" value="0" aria-label="铰链开合角度" />
+        <span id="duo-angle-label" class="duo-angle">0°</span>
+      </div>
+    </header>
+
+    <main class="stage">
+      <div id="empty-state" class="empty">
+        <div class="empty-title">iOS 虚拟机尚未连接画面</div>
+        <div id="empty-sub" class="empty-sub">M1 单机限 1 台模式已开启：点击“启动”或通过 sim-gate 排队运行，用完自动关闭释放内存。</div>
+      </div>
+      <div id="screen-wrap" class="screen-wrap hidden">
+        <canvas id="screen" class="screen" aria-label="iOS Simulator Screen"></canvas>
+      </div>
+    </main>
+
+    <footer id="toast" class="toast hidden"></footer>
+  </div>
+  <script src="/app.js?v=20261204v7"></script>
+</body>
+</html>

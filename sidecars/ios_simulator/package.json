@@ -1,0 +1,6 @@
+{
+  "name": "ios_simulator",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Headless CoreSimulator mirror & Indigo HID controller sidecar for Antigravity"
+}
