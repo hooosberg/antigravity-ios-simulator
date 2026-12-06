@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>iOS Simulator</title>
   <script src="/preload.js"></script>
-  <link rel="stylesheet" href="/styles.css?v=20261204v7" />
+  <link rel="stylesheet" href="/styles.css?v=20261206v8" />
 </head>
 <body>
   <div class="shell">
@@ -13,56 +13,61 @@
       <div class="device-row">
         <span id="status-dot" class="dot offline" aria-hidden="true"></span>
         <select id="device-select" class="device-select" aria-label="Simulator device"></select>
-        <button id="power-btn" class="btn primary" type="button" title="启动所选模拟器">启动</button>
-        <button id="reconnect-btn" class="btn" type="button" title="Reconnect Stream & Touch">重连</button>
+        <button id="power-btn" class="btn primary" type="button" title="Boot selected simulator">Boot</button>
+        <button id="reconnect-btn" class="btn" type="button" title="Reconnect stream and touch">Reconnect</button>
       </div>
       <div class="actions-row">
-        <button id="home-btn" class="btn" type="button" title="Home Button">Home</button>
-        <button id="lock-btn" class="btn" type="button" title="Lock / Wake">锁屏</button>
-        <button id="rotate-btn" class="btn" type="button" title="切换横竖屏">旋转</button>
-        <button id="shot-btn" class="btn" type="button" title="Save Screenshot to Desktop">截图</button>
-        <button id="mute-btn" class="btn" type="button" title="静音模拟器（不影响 Mac 声音）">静音</button>
-        <select id="fps-select" class="fps-select" aria-label="最高帧率上限" title="最高帧率上限（M1 推荐 20fps，静止自动降为 0fps）">
+        <button id="home-btn" class="btn" type="button" title="Home button">Home</button>
+        <button id="lock-btn" class="btn" type="button" title="Lock / Wake">Lock</button>
+        <button id="rotate-btn" class="btn" type="button" title="Toggle portrait / landscape">Rotate</button>
+        <button id="shot-btn" class="btn" type="button" title="Save screenshot to Desktop">Shot</button>
+        <button id="mute-btn" class="btn" type="button" title="Mute simulator only (Mac audio unaffected)">Mute</button>
+        <select id="fps-select" class="fps-select" aria-label="Max FPS cap" title="Max FPS cap (20fps recommended for Apple Silicon; auto-drops to 0fps when static)">
           <option value="60">60fps</option>
           <option value="30">30fps</option>
           <option value="20" selected>20fps</option>
           <option value="15">15fps</option>
         </select>
-        <span id="metrics" class="metrics">未启动</span>
+        <span id="metrics" class="metrics">Idle</span>
       </div>
       <div id="gate-row" class="gate-row">
-        <span id="gate-badge" class="gate-badge idle" title="M1 单机交通管制：同一时刻最多允许运行 1 台模拟器">单机限1 · 空闲</span>
-        <select id="idle-shutdown-select" class="fps-select idle-select" aria-label="空闲自动关闭" title="无操作且无任务占用时自动关闭模拟器释放 M1 内存">
-          <option value="120000">2分自动关</option>
-          <option value="180000" selected>3分自动关</option>
-          <option value="300000">5分自动关</option>
-          <option value="600000">10分自动关</option>
-          <option value="0">不自动关</option>
+        <span id="traffic-lights" class="traffic-lights state-idle" aria-label="Traffic control signal" title="Single-Instance Traffic Control (Max 1 Simulator)">
+          <i class="tl tl-red"></i>
+          <i class="tl tl-amber"></i>
+          <i class="tl tl-green"></i>
+        </span>
+        <span id="gate-badge" class="gate-badge idle" title="Global FIFO Traffic Control: max 1 active simulator across all concurrent AI chats">Max 1 Sim · Idle (0 RAM)</span>
+        <select id="idle-shutdown-select" class="fps-select idle-select" aria-label="Idle auto-shutdown" title="Automatically shut down simulator when idle to free RAM">
+          <option value="120000">Auto-off 2m</option>
+          <option value="180000" selected>Auto-off 3m</option>
+          <option value="300000">Auto-off 5m</option>
+          <option value="600000">Auto-off 10m</option>
+          <option value="0">Never off</option>
         </select>
-        <button id="shutdown-all-btn" class="btn danger" type="button" title="立即关闭全部模拟器并清空占用锁，释放内存">全关</button>
+        <button id="shutdown-all-btn" class="btn danger" type="button" title="Shut down all simulators and clear locks immediately">Kill All</button>
       </div>
+      <div id="gate-queue-row" class="gate-queue-row hidden"></div>
       <div id="duo-row" class="duo-row hidden">
-        <span id="duo-screen-badge" class="duo-badge">外屏</span>
-        <button id="duo-close-btn" class="btn" type="button" title="合盖切换至外屏 (0°)">合盖</button>
-        <button id="duo-half-btn" class="btn" type="button" title="半折态 (90°)">半折</button>
-        <button id="duo-open-btn" class="btn" type="button" title="完全展开至内屏 (180°)">展开</button>
-        <input id="duo-hinge-slider" class="duo-slider" type="range" min="0" max="180" step="5" value="0" aria-label="铰链开合角度" />
+        <span id="duo-screen-badge" class="duo-badge">Cover</span>
+        <button id="duo-close-btn" class="btn" type="button" title="Fold to Cover screen (0°)">Fold</button>
+        <button id="duo-half-btn" class="btn" type="button" title="Half-open posture (90°)">Half</button>
+        <button id="duo-open-btn" class="btn" type="button" title="Unfold to Inner screen (180°)">Open</button>
+        <input id="duo-hinge-slider" class="duo-slider" type="range" min="0" max="180" step="5" value="0" aria-label="Hinge angle" />
         <span id="duo-angle-label" class="duo-angle">0°</span>
       </div>
     </header>
 
     <main class="stage">
       <div id="empty-state" class="empty">
-        <div class="empty-title">iOS 虚拟机尚未连接画面</div>
-        <div id="empty-sub" class="empty-sub">M1 单机限 1 台模式已开启：点击“启动”或通过 sim-gate 排队运行，用完自动关闭释放内存。</div>
+        <div class="empty-title">iOS Simulator Not Connected</div>
+        <div id="empty-sub" class="empty-sub">Single-instance traffic control enabled: click Boot or queue via sim-gate. Auto-shuts down on exit to keep RAM free.</div>
       </div>
       <div id="screen-wrap" class="screen-wrap hidden">
         <canvas id="screen" class="screen" aria-label="iOS Simulator Screen"></canvas>
       </div>
     </main>
-
-    <footer id="toast" class="toast hidden"></footer>
   </div>
-  <script src="/app.js?v=20261204v7"></script>
+  <div id="toast" class="toast hidden" role="status"></div>
+  <script type="module" src="/app.js?v=20261206v8"></script>
 </body>
 </html>

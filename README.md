@@ -1,4 +1,4 @@
-# iOS Simulator Pane for Antigravity
+# Antigravity iOS Simulator (`antigravity-ios-simulator`)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green?style=flat-square)](./LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Xcode-555?style=flat-square)](#requirements)
@@ -9,19 +9,19 @@
 > Built by **Hooosberg** — Independent developer & AI-era builder.  
 > Blog & build notes: **[hooosberg.com](https://hooosberg.com)** · GitHub: **[@hooosberg](https://github.com/hooosberg)**
 
-A lightweight **headless iOS Simulator side-pane plugin** for **Antigravity** on macOS. It mirrors the booted iOS Simulator framebuffer directly via `CoreSimulator` `IOSurface` (no `Simulator.app` window required), forwards mouse/touch and hardware buttons via Indigo HID, and enforces **single-instance FIFO traffic control (`sim-gate`)** so multiple concurrent AI chats never overload low-RAM Apple Silicon Macs (such as M1 16GB).
+A lightweight **headless iOS Simulator plugin** for **Antigravity** on macOS. It mirrors the booted iOS Simulator directly inside Antigravity's side pane via `CoreSimulator` `IOSurface` (no `Simulator.app` window required), forwards touch and hardware buttons via Indigo HID, and features a built-in **Traffic-Light FIFO Queue (`sim-gate`)** that caps active simulators to **1 at a time** across concurrent AI chats—preventing RAM overload and freezes on Apple Silicon Macs (such as M1 16GB).
 
 <p align="center">
-  <img src="./assets/screenshot.png" alt="iOS Simulator Side Pane for Antigravity" width="460" />
+  <img src="./assets/screenshot.png" alt="Antigravity iOS Simulator Side Pane with Traffic-Light FIFO Queue" width="480" />
 </p>
 
 ## Features
 
-- **Headless Live Mirroring (`sim-capture`)**: Streams GPU-downscaled JPEG frames directly from `CoreSimulator`'s `IOSurface` without launching `Simulator.app`. Adjustable FPS cap (`15 / 20 / 30 / 60 fps`), automatically drops to `0 fps` when static, and sleeps when idle.
+- **Traffic-Light Single-Instance Queue (`sim-gate`)**: When multiple AI agent chats build and test iOS projects concurrently, a global mutex enforces a strict **max 1 active simulator** limit with visual traffic-light indicators (Green = Idle / 0 RAM, Amber = Active, Red+Amber = Queued), FIFO queuing, same-device warm handoff, idle auto-shutdown (`2m / 3m / 5m / 10m`), one-click **Kill All**, and crash/TTL deadlock recovery.
+- **Headless Live Mirroring (`sim-capture`)**: Streams GPU-downscaled JPEG frames directly from `CoreSimulator`'s `IOSurface` without launching `Simulator.app`. Adjustable FPS cap (`15 / 20 / 30 / 60 fps`), auto-drops to `0 fps` on static screens, and sleeps when idle.
 - **Direct Touch & Hardware Input (`sim-input`)**: Click, drag, swipe, Home, Lock/Wake, Rotate, and one-click Screenshot via `SimulatorKit` Indigo HID.
-- **Per-Simulator Audio Mute (`sim-mute`)**: Mutes only the booted iOS Simulator via macOS CoreAudio Process Tap (`CATapMuted`) without affecting system volume or other apps.
-- **Single-Instance Traffic Control (`sim-gate`)**: Hard cap of **1 active simulator** across concurrent Antigravity chats and projects, with strict FIFO queuing, same-device warm handoff, idle auto-shutdown, and stale/crashed lease recovery.
-- **Foldable `iPhone Duo` Support (`sim-duo-helper`)**: Cover/Inner screen switching, quick posture buttons (`0° / 90° / 180°`), continuous hinge angle slider, and virtual HID touch routing.
+- **Per-Simulator Audio Mute (`sim-mute`)**: Mutes only the booted iOS Simulator via macOS CoreAudio Process Tap (`CATapMuted`), leaving Mac system volume and other apps untouched.
+- **Foldable `iPhone Duo` Controls (`sim-duo-helper`)**: Cover/Inner screen switching, quick posture buttons (`0° / 90° / 180°`), continuous hinge slider, and virtual HID touch routing.
 - **Zero npm Runtime Dependencies**: Pure Node.js ESM + native Swift/Objective-C helpers compiled locally on your Mac.
 
 ## Requirements
@@ -34,8 +34,8 @@ A lightweight **headless iOS Simulator side-pane plugin** for **Antigravity** on
 ## Installation
 
 ```bash
-git clone https://github.com/hooosberg/ios-simulator-pane.git
-cd ios-simulator-pane
+git clone https://github.com/hooosberg/antigravity-ios-simulator.git
+cd antigravity-ios-simulator
 ./scripts/install.sh
 ```
 
@@ -43,30 +43,30 @@ The install script compiles the native helpers (`sim-capture`, `sim-input`, `sim
 
 Make sure `~/.local/bin` is in your `PATH`, then enable **iOS Simulator** in Antigravity's Plugins Manager.
 
-## Usage (`sim-gate` CLI)
+## Usage (`sim-gate` Traffic Control CLI)
 
-When running builds or UI tests from agents or terminals, wrap commands with `sim-gate` instead of calling `xcrun simctl boot` directly:
+Wrap build/install/test commands with `sim-gate` instead of calling raw `xcrun simctl boot` so concurrent chats queue automatically and free RAM on exit:
 
 ```bash
-# Queue in FIFO order -> boot 1 simulator -> run command -> auto-shutdown or warm-handoff on exit
-sim-gate run --owner "MyApp" --udid auto -- bash -c '
+# FIFO queue -> boot 1 simulator -> run command -> auto-shutdown or warm-handoff on exit
+sim-gate run --owner "Chat-A (Auth)" --udid auto -- bash -c '
   xcrun simctl launch "$SIM_UDID" com.example.MyApp
 '
 
-# Inspect active holder, queue, and booted simulators
+# Check active holder, FIFO queue, and booted simulator count
 sim-gate status
 
-# Non-blocking check (exits with code 2 and returns current holder if busy)
-sim-gate acquire --owner "MyApp" --udid auto --no-wait
+# Non-blocking probe (exits with code 2 and reports current holder + queue if busy)
+sim-gate acquire --owner "Chat-B (Checkout)" --udid auto --no-wait
 
-# Emergency cleanup: shut down all simulators and clear leases
+# Emergency cleanup: shut down all simulators and clear queue locks
 sim-gate shutdown-all
 ```
 
 ## Project Structure
 
 ```text
-ios-simulator-pane/
+antigravity-ios-simulator/
 ├── plugin.json                        # Antigravity plugin manifest
 ├── assets/                            # Plugin icon & README screenshot
 ├── scripts/

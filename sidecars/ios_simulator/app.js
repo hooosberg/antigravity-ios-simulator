@@ -9,7 +9,9 @@ const shotBtn = document.getElementById('shot-btn');
 const muteBtn = document.getElementById('mute-btn');
 const fpsSelect = document.getElementById('fps-select');
 const metrics = document.getElementById('metrics');
+const trafficLights = document.getElementById('traffic-lights');
 const gateBadge = document.getElementById('gate-badge');
+const gateQueueRow = document.getElementById('gate-queue-row');
 const idleShutdownSelect = document.getElementById('idle-shutdown-select');
 const shutdownAllBtn = document.getElementById('shutdown-all-btn');
 const duoRow = document.getElementById('duo-row');
@@ -26,7 +28,7 @@ const screen = document.getElementById('screen');
 const screenCtx = screen.getContext('2d');
 const toastEl = document.getElementById('toast');
 
-const CLIENT_UI_VERSION = '2026-12-04-m1-gate-v7';
+const CLIENT_UI_VERSION = '2026-12-06-en-gate-v8';
 const FPS_STORAGE_KEY = 'ios_sim_max_fps';
 const VALID_MAX_FPS = [15, 20, 30, 60];
 const M1_MAX_EDGE = 640;
@@ -72,13 +74,13 @@ function getDisplayFps(now = performance.now()) {
 
 function updateMetricsText(now = performance.now()) {
   if (!bootedUdid) {
-    metrics.textContent = '未启动';
+    metrics.textContent = 'Idle';
     return;
   }
   const fps = getDisplayFps(now);
   const parts = [];
   if (isFoldable) {
-    parts.push(activeScreen === 'inner' ? '内屏' : '外屏');
+    parts.push(activeScreen === 'inner' ? 'Inner' : 'Cover');
   }
   if (latestMetricsDims) parts.push(latestMetricsDims);
   if (fps > 0) parts.push(`${fps}fps`);
@@ -94,9 +96,9 @@ function isLandscapeRotation() {
 
 function updateRotateButton() {
   const landscape = isLandscapeRotation();
-  rotateBtn.textContent = '旋转';
+  rotateBtn.textContent = 'Rotate';
   rotateBtn.className = landscape ? 'btn active' : 'btn';
-  rotateBtn.title = landscape ? '当前横屏，点击切回竖屏' : '当前竖屏，点击切换横屏';
+  rotateBtn.title = landscape ? 'Currently Landscape — click for Portrait' : 'Currently Portrait — click for Landscape';
   rotateBtn.disabled = !bootedUdid || rotateBusy || hingeBusy;
 }
 
@@ -109,7 +111,7 @@ function updateDuoControls() {
   duoRow.classList.remove('hidden');
 
   const isInner = activeScreen === 'inner';
-  duoBadge.textContent = isInner ? '内屏' : '外屏';
+  duoBadge.textContent = isInner ? 'Inner' : 'Cover';
   duoBadge.className = isInner ? 'duo-badge inner' : 'duo-badge';
 
   const deg = Number.isFinite(hingeAngle) ? Math.round(hingeAngle) : (isInner ? 180 : 0);
@@ -206,29 +208,29 @@ function renderBitmap(bmp) {
 
 function updatePowerButton() {
   if (!bootedUdid) {
-    powerBtn.textContent = '启动';
+    powerBtn.textContent = 'Boot';
     powerBtn.className = 'btn primary';
-    powerBtn.title = '启动所选模拟器';
+    powerBtn.title = 'Boot selected simulator';
   } else if (select.value && select.value !== bootedUdid) {
-    powerBtn.textContent = '切换';
+    powerBtn.textContent = 'Switch';
     powerBtn.className = 'btn primary';
-    powerBtn.title = '切换到所选模拟器';
+    powerBtn.title = 'Switch to selected simulator';
   } else {
-    powerBtn.textContent = '关闭';
+    powerBtn.textContent = 'Stop';
     powerBtn.className = 'btn danger';
-    powerBtn.title = '关闭当前模拟器';
+    powerBtn.title = 'Shut down current simulator';
   }
 }
 
 function updateMuteButton() {
   if (audioMuted) {
-    muteBtn.textContent = '开声';
+    muteBtn.textContent = 'Unmute';
     muteBtn.className = 'btn muted';
-    muteBtn.title = '点击恢复模拟器声音';
+    muteBtn.title = 'Click to restore simulator audio';
   } else {
-    muteBtn.textContent = '静音';
+    muteBtn.textContent = 'Mute';
     muteBtn.className = 'btn';
-    muteBtn.title = '静音模拟器（不影响 Mac 声音）';
+    muteBtn.title = 'Mute simulator only (Mac audio unaffected)';
   }
   muteBtn.disabled = !bootedUdid && !audioMuted;
 }
@@ -336,10 +338,10 @@ async function pollStatus() {
       activeScreen = 'main';
       isFoldable = false;
       hingeAngle = null;
-      metrics.textContent = '未启动';
+      metrics.textContent = 'Idle';
       screenWrap.classList.add('hidden');
       emptyState.classList.remove('hidden');
-      emptySub.textContent = '点击左上角“启动”开启 iPhone / iPhone Duo 模拟器，即可在这里边开发边点击测试。';
+      emptySub.textContent = 'Click Boot or queue via sim-gate to launch an iPhone / iPhone Duo simulator side-by-side.';
     }
     if (!powerBusy) {
       updatePowerButton();
@@ -348,7 +350,7 @@ async function pollStatus() {
     updateMuteButton();
     updateDuoControls();
   } catch {
-    metrics.textContent = '重连中…';
+    metrics.textContent = 'Reconnecting…';
   }
 }
 
@@ -490,6 +492,37 @@ function formatCountdown(sec) {
   return m > 0 ? `${m}:${String(r).padStart(2, '0')}` : `${r}s`;
 }
 
+function setTrafficLightState(mode) {
+  if (!trafficLights) return;
+  trafficLights.className = `traffic-lights state-${mode}`;
+}
+
+function renderGateQueue(queue) {
+  if (!gateQueueRow) return;
+  if (!Array.isArray(queue) || queue.length === 0) {
+    gateQueueRow.classList.add('hidden');
+    gateQueueRow.innerHTML = '';
+    return;
+  }
+  gateQueueRow.classList.remove('hidden');
+  gateQueueRow.innerHTML = '';
+  const label = document.createElement('span');
+  label.textContent = 'FIFO Queue:';
+  gateQueueRow.appendChild(label);
+  queue.slice(0, 4).forEach((item, idx) => {
+    const pill = document.createElement('span');
+    pill.className = 'gate-queue-pill';
+    pill.textContent = `#${idx + 1} ${item.owner || 'Agent'}`;
+    gateQueueRow.appendChild(pill);
+  });
+  if (queue.length > 4) {
+    const more = document.createElement('span');
+    more.className = 'gate-queue-pill';
+    more.textContent = `+${queue.length - 4} more`;
+    gateQueueRow.appendChild(more);
+  }
+}
+
 function updateGateBanner(gate, bootedCount) {
   lastGateState = gate;
   if (!gateBadge) return;
@@ -502,33 +535,40 @@ function updateGateBanner(gate, bootedCount) {
   if (shutdownAllBtn) {
     shutdownAllBtn.disabled = powerBusy || (bootedCount === 0 && !gate?.activeLease);
   }
+  const queue = Array.isArray(gate?.queue) ? gate.queue : [];
+  renderGateQueue(queue);
+
   if (bootedCount > 1) {
+    setTrafficLightState('queued');
     gateBadge.className = 'gate-badge warn';
-    gateBadge.textContent = `⚠️ 检测到 ${bootedCount} 台运行，单机守卫自动收敛中…`;
+    gateBadge.textContent = `${bootedCount} booted · Enforcing max-1 limit…`;
     return;
   }
   const holder = gate?.activeLease || null;
-  const qLen = Number(gate?.queueLength) || 0;
+  const qLen = Number(gate?.queueLength) || queue.length || 0;
   if (holder && !gate.sidecarOwned) {
+    setTrafficLightState(qLen > 0 ? 'queued' : 'busy');
     gateBadge.className = qLen > 0 ? 'gate-badge warn' : 'gate-badge busy';
-    gateBadge.textContent = `🚦 占用: ${holder.owner}${qLen > 0 ? ` · 排队 ${qLen}` : ''} · 剩余 ${formatCountdown(holder.expiresInSec)}`;
+    gateBadge.textContent = `Active: ${holder.owner}${qLen > 0 ? ` · Queued: ${qLen}` : ''} · TTL ${formatCountdown(holder.expiresInSec)}`;
     return;
   }
   if (bootedCount > 0) {
     const rem = gate?.autoShutdownRemainingSec;
-    gateBadge.className = 'gate-badge busy';
-    if (rem !== null && rem !== undefined) {
-      gateBadge.textContent = `● 单机运行中 · 空闲 ${formatCountdown(rem)} 后自动关机`;
+    setTrafficLightState(qLen > 0 ? 'queued' : 'busy');
+    gateBadge.className = qLen > 0 ? 'gate-badge warn' : 'gate-badge busy';
+    if (rem !== null && rem !== undefined && qLen === 0) {
+      gateBadge.textContent = `Active (Max 1) · Auto-off in ${formatCountdown(rem)}`;
     } else {
-      gateBadge.textContent = `● 单机运行中${qLen > 0 ? ` · 排队 ${qLen}` : ''}`;
+      gateBadge.textContent = `Active (Max 1)${qLen > 0 ? ` · Queued: ${qLen}` : ''}`;
     }
     return;
   }
+  setTrafficLightState('idle');
   gateBadge.className = 'gate-badge idle';
   if (gate?.lastAutoShutdownReason && gate.lastAutoShutdownAt && Date.now() - gate.lastAutoShutdownAt < 30000) {
-    gateBadge.textContent = `🟢 空闲 · ${gate.lastAutoShutdownReason}`;
+    gateBadge.textContent = `Idle · ${gate.lastAutoShutdownReason}`;
   } else {
-    gateBadge.textContent = '🟢 单机限1 · 空闲（0 内存占用）';
+    gateBadge.textContent = 'Max 1 Sim · Idle (0 RAM)';
   }
 }
 
@@ -543,30 +583,30 @@ powerBtn.addEventListener('click', async () => {
   powerBusy = true;
   powerBtn.disabled = true;
   const isSwitch = !isShutdown && Boolean(bootedUdid && udid !== bootedUdid);
-  showToast(isShutdown ? '正在关闭全部模拟器释放内存…' : force ? '正在强制接管并切换模拟器…' : isSwitch ? '正在单机切换模拟器…' : '正在启动模拟器…');
+  showToast(isShutdown ? 'Shutting down simulator to free RAM…' : force ? 'Force-acquiring simulator lease…' : isSwitch ? 'Switching simulator (max-1 mode)…' : 'Booting simulator…');
   try {
     if (isShutdown) {
       const res = await postJson('/api/device/shutdown');
       if (res.ok) {
-        showToast('模拟器已关闭，内存已释放');
+        showToast('Simulator shut down, RAM freed');
         await pollStatus();
       } else {
-        showToast('关闭失败: ' + (res.error || '未知错误'));
+        showToast('Shutdown failed: ' + (res.error || 'Unknown error'));
       }
     } else {
       const res = await postJson('/api/device/boot', { udid, force });
       if (res.ok) {
-        showToast(isSwitch ? '已切换模拟器（旧机已自动关闭）' : '模拟器已启动');
+        showToast(isSwitch ? 'Switched simulator (previous shut down)' : 'Simulator booted');
         await pollStatus();
       } else if (res.busy) {
         pendingForceTakeoverUdid = udid;
-        showToast(`${res.error || '其他任务占用中'}（再次点击按钮可强制接管）`);
+        showToast(`${res.error || 'Busy by another agent'} (click again to force takeover)`);
       } else {
-        showToast((isSwitch ? '切换' : '启动') + '失败: ' + (res.error || '未知错误'));
+        showToast((isSwitch ? 'Switch' : 'Boot') + ' failed: ' + (res.error || 'Unknown error'));
       }
     }
   } catch (err) {
-    showToast((isShutdown ? '关闭' : isSwitch ? '切换' : '启动') + '异常: ' + err.message);
+    showToast((isShutdown ? 'Shutdown' : isSwitch ? 'Switch' : 'Boot') + ' error: ' + err.message);
   } finally {
     powerBusy = false;
     powerBtn.disabled = false;
@@ -580,7 +620,7 @@ async function applyHinge(payload, label) {
   hingeBusy = true;
   updateDuoControls();
   updateRotateButton();
-  showToast(`正在切换至 ${label}…`);
+  showToast(`Switching posture to ${label}…`);
   try {
     const res = await postJson('/api/device/hinge', payload);
     if (res.ok) {
@@ -592,12 +632,12 @@ async function applyHinge(payload, label) {
       lastFrameSeq = 0;
       lastDrawAt = 0;
       await pollStatus();
-      showToast(`已切换：${activeScreen === 'inner' ? '内屏' : '外屏'} (${Math.round(hingeAngle ?? 0)}°)`);
+      showToast(`Switched: ${activeScreen === 'inner' ? 'Inner' : 'Cover'} (${Math.round(hingeAngle ?? 0)}°)`);
     } else {
-      showToast('姿态切换失败: ' + (res.error || '未知错误'));
+      showToast('Posture change failed: ' + (res.error || 'Unknown error'));
     }
   } catch (err) {
-    showToast('姿态切换异常: ' + err.message);
+    showToast('Posture change error: ' + err.message);
   } finally {
     hingeBusy = false;
     updateDuoControls();
@@ -605,9 +645,9 @@ async function applyHinge(payload, label) {
   }
 }
 
-if (duoCloseBtn) duoCloseBtn.addEventListener('click', () => applyHinge({ posture: 'closed', degrees: 0 }, '合盖外屏 (0°)'));
-if (duoHalfBtn) duoHalfBtn.addEventListener('click', () => applyHinge({ posture: 'half', degrees: 90 }, '半折态 (90°)'));
-if (duoOpenBtn) duoOpenBtn.addEventListener('click', () => applyHinge({ posture: 'open', degrees: 180 }, '展开内屏 (180°)'));
+if (duoCloseBtn) duoCloseBtn.addEventListener('click', () => applyHinge({ posture: 'closed', degrees: 0 }, 'Cover (0°)'));
+if (duoHalfBtn) duoHalfBtn.addEventListener('click', () => applyHinge({ posture: 'half', degrees: 90 }, 'Half-open (90°)'));
+if (duoOpenBtn) duoOpenBtn.addEventListener('click', () => applyHinge({ posture: 'open', degrees: 180 }, 'Inner (180°)'));
 if (duoSlider) {
   duoSlider.addEventListener('input', () => {
     sliderDragging = true;
@@ -616,7 +656,7 @@ if (duoSlider) {
   duoSlider.addEventListener('change', () => {
     sliderDragging = false;
     const deg = Number(duoSlider.value);
-    applyHinge({ degrees: deg }, `铰链 ${deg}°`);
+    applyHinge({ degrees: deg }, `Hinge ${deg}°`);
   });
 }
 
@@ -632,12 +672,12 @@ rotateBtn.addEventListener('click', async () => {
       deviceOrientation = res.orientation || deviceOrientation;
       displayRotation = res.displayRotation || displayRotation;
       if (lastBitmap) renderBitmap(lastBitmap);
-      showToast(isLandscapeRotation() ? '已切换为横屏' : '已切换为竖屏');
+      showToast(isLandscapeRotation() ? 'Switched to Landscape' : 'Switched to Portrait');
     } else {
-      showToast('旋转失败: ' + (res.error || '未知错误'));
+      showToast('Rotate failed: ' + (res.error || 'Unknown error'));
     }
   } catch (err) {
-    showToast('旋转异常: ' + err.message);
+    showToast('Rotate error: ' + err.message);
   } finally {
     rotateBusy = false;
     updateRotateButton();
@@ -645,22 +685,22 @@ rotateBtn.addEventListener('click', async () => {
 });
 reconnectBtn.addEventListener('click', async () => {
   reconnectBtn.disabled = true;
-  showToast('正在重连画面与触控…');
+  showToast('Reconnecting stream and touch…');
   try {
     const res = await postJson('/api/device/restart');
     lastFrameSeq = 0;
     lastDrawAt = 0;
-    showToast(res.ok ? '画面与触控已重连' : '重连失败: ' + (res.error || '未知错误'));
+    showToast(res.ok ? 'Stream and touch reconnected' : 'Reconnect failed: ' + (res.error || 'Unknown error'));
     await pollStatus();
   } catch (err) {
-    showToast('重连异常: ' + err.message);
+    showToast('Reconnect error: ' + err.message);
   } finally {
     reconnectBtn.disabled = false;
   }
 });
 shotBtn.addEventListener('click', async () => {
   const res = await postJson('/api/screenshot');
-  showToast(res.ok ? `已存桌面: ${res.path.split('/').pop()}` : `截图失败: ${res.error}`);
+  showToast(res.ok ? `Saved to Desktop: ${res.path.split('/').pop()}` : `Screenshot failed: ${res.error}`);
 });
 function syncViewerConfig() {
   postJson('/api/viewer/config', { maxFps, maxEdge: M1_MAX_EDGE }).catch(() => {});
@@ -672,7 +712,7 @@ if (idleShutdownSelect) {
     try {
       const res = await postJson('/api/gate/config', { autoShutdownIdleMs: ms });
       if (res.ok) {
-        showToast(ms === 0 ? '已关闭自动关机（请记得手动关闭）' : `空闲 ${Math.round(ms / 60000)} 分钟无操作将自动关闭模拟器`);
+        showToast(ms === 0 ? 'Auto-shutdown disabled' : `Auto-shutdown set to ${Math.round(ms / 60000)}m idle`);
         await pollStatus();
       }
     } catch {}
@@ -682,13 +722,13 @@ if (idleShutdownSelect) {
 if (shutdownAllBtn) {
   shutdownAllBtn.addEventListener('click', async () => {
     shutdownAllBtn.disabled = true;
-    showToast('正在关闭全部模拟器并清空排队锁…');
+    showToast('Shutting down all simulators & clearing queue locks…');
     try {
       const res = await postJson('/api/gate/shutdown-all');
-      showToast(res.ok ? `已关闭 ${res.shutdownCount || 0} 台模拟器并释放锁` : '全关失败');
+      showToast(res.ok ? `Shut down ${res.shutdownCount || 0} simulator(s) & cleared locks` : 'Kill All failed');
       await pollStatus();
     } catch (err) {
-      showToast('全关异常: ' + err.message);
+      showToast('Kill All error: ' + err.message);
     } finally {
       shutdownAllBtn.disabled = false;
     }
@@ -702,7 +742,7 @@ if (fpsSelect) {
     maxFps = val;
     try { localStorage.setItem(FPS_STORAGE_KEY, String(maxFps)); } catch {}
     syncViewerConfig();
-    showToast(`最高帧率已设为 ${maxFps}fps（源头限流）`);
+    showToast(`Max FPS capped at ${maxFps}fps`);
   });
 }
 muteBtn.addEventListener('click', async () => {
@@ -712,12 +752,12 @@ muteBtn.addEventListener('click', async () => {
     const res = await postJson('/api/audio/mute', { muted: targetMute });
     audioMuted = Boolean(res.muted);
     if (res.ok) {
-      showToast(audioMuted ? '模拟器已静音（不影响 Mac 声音）' : '已恢复模拟器声音');
+      showToast(audioMuted ? 'Simulator muted (Mac audio unaffected)' : 'Simulator audio restored');
     } else {
-      showToast('静音切换失败: ' + (res.error || '请确认系统音频权限'));
+      showToast('Mute toggle failed: ' + (res.error || 'Check macOS audio permission'));
     }
   } catch (err) {
-    showToast('静音切换异常: ' + err.message);
+    showToast('Mute toggle error: ' + err.message);
   } finally {
     updateMuteButton();
   }

@@ -1,4 +1,4 @@
-# Antigravity iOS 模拟器侧边栏插件（iOS Simulator Pane）
+# Antigravity iOS 模拟器插件（`antigravity-ios-simulator`）
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green?style=flat-square)](./LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Xcode-555?style=flat-square)](#环境要求)
@@ -9,18 +9,18 @@
 > 作者：**湖森堡 (Hooosberg)** —— 独立开发者，专注 AI 工具链与本地优先软件。  
 > 个人博客与开发日志：**[hooosberg.com](https://hooosberg.com)** · GitHub：**[@hooosberg](https://github.com/hooosberg)**
 
-面向 macOS 端 **Antigravity** 的轻量级**无头 iOS 模拟器侧边栏插件**。通过 `CoreSimulator` `IOSurface` 直接将已启动的 iOS 模拟器画面投射到 Antigravity 侧边栏（无需弹出 `Simulator.app` 窗口），支持鼠标触控与硬件按键转发，并内置**单机单实例 FIFO 交通管制（`sim-gate`）**，避免多个并发对话同时拉起多台模拟器拖垮内存（特别适合 Apple M1 16GB 等轻薄本）。
+面向 macOS 端 **Antigravity** 的轻量级**无头 iOS 模拟器侧边栏插件**。通过 `CoreSimulator` `IOSurface` 直接将已启动的 iOS 模拟器画面投射到 Antigravity 侧边栏（无需弹出 `Simulator.app` 窗口），支持鼠标触控与硬件按键转发，并内置**红绿灯单机交通管制与 FIFO 排队系统（`sim-gate`）**，在多个 AI 对话同时开发测试 iOS 项目时强制最多运行 **1 台模拟器**，自动排队与用完关机，彻底避免 Apple Silicon（如 M1 16GB）内存爆掉与系统卡顿。
 
 <p align="center">
-  <img src="./assets/screenshot.png" alt="Antigravity iOS 模拟器侧边栏插件截图" width="460" />
+  <img src="./assets/screenshot.png" alt="Antigravity iOS 模拟器插件侧边栏与红绿灯排队界面截图" width="480" />
 </p>
 
 ## 核心特性
 
-- **无头实时投屏（`sim-capture`）**：直接读取 `CoreSimulator` `IOSurface` 帧缓冲并在 GPU 侧缩放到侧边栏分辨率，无需启动 `Simulator.app`。支持 `15 / 20 / 30 / 60 fps` 帧率上限、静止画面自动降为 `0 fps`、空闲自动休眠释放资源。
+- **红绿灯单机交通管制与 FIFO 排队（`sim-gate`）**：跨多个并发 AI 对话与项目强制限制**同一时刻最多运行 1 台模拟器**。侧边栏实时展示红绿灯状态（绿灯=空闲零内存、黄灯=运行中、红黄灯=多任务排队中）与 FIFO 排队队列，支持同设备热移交（免重启）、空闲自动关机（`2/3/5/10 分钟`）、一键全关（`Kill All`）以及进程崩溃死锁自愈。
+- **无头实时投屏（`sim-capture`）**：直接读取 `CoreSimulator` `IOSurface` 帧缓冲并在 GPU 侧缩放到侧边栏分辨率，无需启动 `Simulator.app`。支持 `15 / 20 / 30 / 60 fps` 帧率上限、静止画面自动降为 `0 fps`、空闲自动休眠。
 - **实时触控与硬件按键（`sim-input`）**：通过 `SimulatorKit` Indigo HID 注入点击、拖动、滑动、Home 键、锁屏/唤醒、旋转以及一键截图。
 - **模拟器独立静音（`sim-mute`）**：基于 macOS CoreAudio Process Tap（`CATapMuted`）仅静音当前模拟器进程音频，不影响 Mac 系统音量与其他应用。
-- **单机交通管制（`sim-gate`）**：跨多个并发聊天与项目强制限制**同时最多运行 1 台模拟器**，支持 FIFO 自动排队、同设备热移交（免重启）、空闲自动关机以及异常崩溃死锁自愈。
 - **折叠屏 `iPhone Duo` 控制（`sim-duo-helper`）**：支持内外屏切换、快捷姿态按钮（`0° / 90° / 180°`）、连续铰链滑块与双屏触控路由。
 - **零第三方 npm 运行依赖**：纯 Node.js ESM + 本地编译的原生 Swift / Objective-C 辅助程序，100% 本地运行。
 
@@ -34,8 +34,8 @@
 ## 安装方式
 
 ```bash
-git clone https://github.com/hooosberg/ios-simulator-pane.git
-cd ios-simulator-pane
+git clone https://github.com/hooosberg/antigravity-ios-simulator.git
+cd antigravity-ios-simulator
 ./scripts/install.sh
 ```
 
@@ -43,30 +43,30 @@ cd ios-simulator-pane
 
 确认 `~/.local/bin` 已加入 `PATH` 后，在 Antigravity 的 Plugins Manager 中启用 **iOS Simulator** 即可。
 
-## `sim-gate` 命令行用法
+## `sim-gate` 交通管制命令行用法
 
 建议在 Agent 或终端执行构建、安装、测试时统一通过 `sim-gate` 调度，代替直接裸跑 `xcrun simctl boot`：
 
 ```bash
-# 推荐：FIFO 自动排队 -> 仅启动 1 台模拟器 -> 执行命令 -> 结束自动关机或同机热移交
-sim-gate run --owner "MyApp" --udid auto -- bash -c '
+# FIFO 自动排队 -> 仅启动 1 台模拟器 -> 执行命令 -> 结束自动关机或同机热移交
+sim-gate run --owner "Chat-A (Auth)" --udid auto -- bash -c '
   xcrun simctl launch "$SIM_UDID" com.example.MyApp
 '
 
-# 查看当前占用者、排队队列与本机已启动模拟器状态
+# 查看当前占用者、FIFO 排队队列与本机已启动模拟器状态
 sim-gate status
 
-# 非阻塞探活（若被占用返回退出码 2 并输出当前占用者信息）
-sim-gate acquire --owner "MyApp" --udid auto --no-wait
+# 非阻塞探活（若被占用返回退出码 2 并输出当前占用者与排队信息）
+sim-gate acquire --owner "Chat-B (Checkout)" --udid auto --no-wait
 
-# 一键关闭全部模拟器并清空租约，立即释放内存
+# 一键关闭全部模拟器并清空排队锁，立即释放内存
 sim-gate shutdown-all
 ```
 
 ## 目录结构
 
 ```text
-ios-simulator-pane/
+antigravity-ios-simulator/
 ├── plugin.json                        # Antigravity 插件清单
 ├── assets/                            # 插件图标与 README 截图
 ├── scripts/
