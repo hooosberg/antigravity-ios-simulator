@@ -1,3 +1,4 @@
+import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, renameSync } from 'node:fs';
@@ -5,7 +6,6 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { SidecarApp, Response } from 'sidecar_sdk';
 import {
   DEFAULT_AUTO_SHUTDOWN_IDLE_MS,
   MAX_ACTIVE_SIMULATORS,
@@ -17,6 +17,126 @@ import {
   setGateConfig,
   shutdownAllAndClear,
 } from './sim-gate.mjs';
+
+let SidecarApp;
+let Response;
+let IS_STANDALONE_MODE = false;
+
+class StandaloneResponse {
+  constructor(body, opts = {}) {
+    this.body = body;
+    this.status = opts.status || 200;
+    this.contentType = opts.contentType || 'application/octet-stream';
+    this.headers = opts.headers || {};
+  }
+}
+
+class StandaloneSidecarApp {
+  constructor() {
+    this.routes = new Map();
+    this.server = null;
+  }
+  page(path, handler) {
+    this.routes.set(`GET ${path}`, handler);
+  }
+  api(path, handler, method = 'GET') {
+    this.routes.set(`${String(method || 'GET').toUpperCase()} ${path}`, handler);
+  }
+  run() {
+    const port = Number(process.env.IOS_SIM_PORT || process.env.PORT || 0) || 0;
+    const host = process.env.IOS_SIM_HOST || '127.0.0.1';
+    this.server = createServer(async (req, res) => {
+      try {
+        const url = new URL(req.url || '/', `http://${req.headers.host || '127.0.0.1'}`);
+        const method = (req.method || 'GET').toUpperCase();
+        if (method === 'GET' && url.pathname === '/preload.js') {
+          res.writeHead(200, {
+            'Content-Type': 'application/javascript; charset=utf-8',
+            'Cache-Control': 'no-store',
+          });
+          res.end(`(function(){
+  var resolveRel = function(p){
+    if (typeof p === 'string' && p.startsWith('/')) return '.' + p;
+    return p;
+  };
+  var origFetch = window.fetch.bind(window);
+  window.fetch = function(input, init){
+    if (typeof input === 'string' && input.startsWith('/api/')) {
+      return origFetch(resolveRel(input), init);
+    }
+    return origFetch(input, init);
+  };
+  window.sidecar = {
+    fetch: function(path, opts){
+      var next = Object.assign({}, opts || {});
+      next.headers = Object.assign({ 'Content-Type': 'application/json' }, next.headers || {});
+      return origFetch(resolveRel(path), next);
+    }
+  };
+})();\n`);
+          return;
+        }
+        const handler = this.routes.get(`${method} ${url.pathname}`);
+        if (!handler) {
+          res.writeHead(404, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: 'Not found' }));
+          return;
+        }
+        let data = {};
+        if (method === 'GET') {
+          data = Object.fromEntries(url.searchParams.entries());
+        } else {
+          const chunks = [];
+          for await (const ch of req) chunks.push(ch);
+          const raw = Buffer.concat(chunks).toString('utf8').trim();
+          if (raw) {
+            try { data = JSON.parse(raw); } catch { data = {}; }
+          }
+        }
+        const out = await handler(data, req);
+        if (out instanceof Response || out instanceof StandaloneResponse) {
+          const headers = { 'Content-Type': out.contentType || 'application/octet-stream', ...(out.headers || {}) };
+          res.writeHead(out.status || 200, headers);
+          if (out.status === 204) {
+            res.end();
+          } else {
+            res.end(out.body ?? '');
+          }
+          return;
+        }
+        res.writeHead(200, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'no-store',
+        });
+        res.end(JSON.stringify(out ?? { ok: true }));
+      } catch (err) {
+        res.writeHead(500, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: err?.message || String(err) }));
+      }
+    });
+    this.server.listen(port, host, () => {
+      const addr = this.server.address();
+      const boundPort = typeof addr === 'object' && addr ? addr.port : port;
+      process.stdout.write(`IOS_SIM_READY ${JSON.stringify({ port: boundPort, host, pid: process.pid })}\n`);
+    });
+  }
+}
+
+if (process.env.IOS_SIM_STANDALONE === '1') {
+  SidecarApp = StandaloneSidecarApp;
+  Response = StandaloneResponse;
+  IS_STANDALONE_MODE = true;
+} else {
+  try {
+    const sdk = await import('sidecar_sdk');
+    SidecarApp = sdk.SidecarApp;
+    Response = sdk.Response;
+  } catch {
+    SidecarApp = StandaloneSidecarApp;
+    Response = StandaloneResponse;
+    IS_STANDALONE_MODE = true;
+  }
+}
 
 const execFileAsync = promisify(execFile);
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -35,7 +155,7 @@ const VALID_ORIENTATIONS = new Set(['portrait', 'landscapeLeft', 'landscapeRight
 const VALID_DISPLAY_ROTATIONS = new Set(['rot0', 'rot90', 'rot180', 'rot270']);
 const DUO_CANDIDATE_ORIENTATIONS = ['portrait', 'landscape-left', 'landscape-right', 'pud'];
 const DUO_POSTURE_DEGREES = { closed: 0, close: 0, half: 90, open: 180, flat: 180 };
-const UI_VERSION = '2026-12-04-m1-gate-v7';
+const UI_VERSION = '2026-12-06-en-gate-v8';
 
 // Lifecycle & throttling constants (Tuned for Apple M1 16GB)
 const IDLE_SLEEP_MS = 20000;          // Stop helpers after 20s with no active viewer
@@ -1066,6 +1186,14 @@ app.api('/app.js', () => new Response(readFileSync(join(__dirname, 'app.js'), 'u
   headers: { 'Cache-Control': 'no-store' },
 }), 'GET');
 
+app.api('/api/health', async () => ({
+  ok: true,
+  pid: process.pid,
+  standalone: IS_STANDALONE_MODE,
+  booted: Boolean(activeDeviceObj?.booted),
+  udid: activeDeviceObj?.udid || '',
+}), 'GET');
+
 app.api('/api/viewer/sleep', async () => {
   viewerSleeping = true;
   await serializeLifecycle(() => stopAllHelpers({ clearFrame: false }));
@@ -1359,8 +1487,17 @@ app.api('/api/device/boot', async (data) => {
   };
 }, 'POST');
 
-app.api('/api/device/shutdown', async () => {
+app.api('/api/device/shutdown', async (data) => {
   touchViewerActivity();
+  const respectExternalLease = Boolean(data?.respectExternalLease);
+  if (respectExternalLease) {
+    const gate = await getGateStatus().catch(() => null);
+    const heldByExternal = gate?.activeLease && gate.activeLease.leaseId !== sidecarLeaseId;
+    if (heldByExternal) {
+      await serializeLifecycle(() => stopAllHelpers({ clearFrame: false }));
+      return { ok: true, skippedExternalLease: true, holder: gate.activeLease, shutdownCount: 0 };
+    }
+  }
   stopMute();
   // Stop helpers BEFORE shutting down ALL booted simulators so IOSurface handles are cleanly released first!
   await serializeLifecycle(() => stopAllHelpers({ clearFrame: true }));
