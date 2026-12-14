@@ -93,6 +93,11 @@ antigravity-ios-simulator/
 node sidecars/ios_simulator/test-sim-gate.mjs
 ```
 
+## 版本更新记录
+
+- **v1.1.0**（2026-12-15）：新增零空转休眠/唤醒生命周期（`/api/viewer/wake`、`/api/usage/touch`、支持 `?passive=1` 与 `headless` 无头工具调用不唤醒 GPU 捕获、`/api/frame` 休眠态 `204` 护栏以及空闲跳过 `simctl` 轮询）、独立 HTTP 兜底与 `/api/health` 健康探测、尊重外部租约的安全关机逻辑，以及 `sim-gate` 被动侧边栏租约向同机 CLI 的无缝热移交。
+- **v1.0.0**（2026-12-06）：首次开源发布，支持 `IOSurface` 无头实时投屏、Indigo HID 触控与按键注入、CoreAudio 模拟器独立静音、折叠屏 `iPhone Duo` 铰链控制与 `sim-gate` FIFO 交通管制。
+
 ## 致谢
 
 - Indigo HID 协议格式参考：[facebook/idb](https://github.com/facebook/idb)（`FBSimulatorIndigoHID`）

@@ -274,9 +274,24 @@ async function test7_tenProcessChaosStress() {
       )
     );
   }
-  const timeoutTasks = [1, 2].map((j) =>
-    runGate(['acquire', '--owner', `ShortWait-${j}`, '--udid', UDID_B, '--timeout', '1'], env, { timeoutMs: 10000 })
-  );
+  const timeoutTasks = [1, 2].map(async (j) => {
+    const r = await runGate(
+      ['acquire', '--owner', `ShortWait-${j}`, '--udid', UDID_B, '--timeout', '1'],
+      env,
+      { timeoutMs: 10000 }
+    );
+    // If ShortWait legitimately won the FIFO race before its 1s timeout expired,
+    // release its lease cleanly so the remaining Stress-* runners are not held by parent PID.
+    if (r.code === 0) {
+      try {
+        const parsed = JSON.parse(r.stdout);
+        if (parsed?.lease?.leaseId) {
+          await runGate(['release', '--lease', parsed.lease.leaseId], env, { timeoutMs: 10000 });
+        }
+      } catch {}
+    }
+    return r;
+  });
 
   const [normalRes, shortRes] = await Promise.all([Promise.all(tasks), Promise.all(timeoutTasks)]);
   for (const r of normalRes) assert.equal(r.code, 0, `Stress worker failed: ${r.stderr}`);

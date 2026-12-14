@@ -93,6 +93,11 @@ antigravity-ios-simulator/
 node sidecars/ios_simulator/test-sim-gate.mjs
 ```
 
+## Changelog
+
+- **v1.1.0** (2026-12-15): Zero-idle viewer sleep/wake lifecycle (`/api/viewer/wake`, `/api/usage/touch`, `?passive=1` and `headless` mode preventing background GPU capture wakeup, `204` sleep guard on `/api/frame`, and idle `simctl` polling skip), standalone HTTP fallback + `/api/health`, external-lease-safe VM shutdown, and seamless `sim-gate` warm handoff from passive sidecar leases to CLI callers.
+- **v1.0.0** (2026-12-06): Initial open-source release with `IOSurface` live mirroring, Indigo HID touch/hardware injection, CoreAudio simulator mute, foldable `iPhone Duo` hinge support, and `sim-gate` FIFO traffic control.
+
 ## Acknowledgements
 
 - Indigo HID wire format inspired by [facebook/idb](https://github.com/facebook/idb) (`FBSimulatorIndigoHID`)
