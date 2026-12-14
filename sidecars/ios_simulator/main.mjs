@@ -172,6 +172,7 @@ const SIDECAR_LEASE_TTL_MS = 300000;  // 5 min lease TTL for manual sidecar usag
 let lastClientActivityAt = 0;
 let lastSimulatorUsageAt = Date.now();
 let viewerSleeping = true;
+let viewerSleepSetAt = 0;
 let preferredMaxFps = 20;             // M1 optimal default (user can raise to 30/60)
 let preferredMaxEdge = 640;           // M1 optimal default (30% less GPU/bandwidth than 760)
 let sidecarLeaseId = '';
@@ -271,6 +272,7 @@ function touchViewerActivity({ countsAsUsage = true } = {}) {
     lastSimulatorUsageAt = now;
   }
   viewerSleeping = false;
+  viewerSleepSetAt = 0;
 }
 
 function isViewerActive(now = Date.now()) {
@@ -1082,6 +1084,18 @@ async function runTrafficGuardTick() {
     return;
   }
 
+  // Zero-idle short-circuit: when viewer is sleeping, no simulator is known booted,
+  // and no sim-gate lease/queue is active, skip spawning `xcrun simctl list` every 10s.
+  if (
+    viewerSleeping &&
+    !activeDeviceObj?.booted &&
+    !lastKnownBootedUdid &&
+    !gate.activeLease &&
+    gate.queueLength === 0
+  ) {
+    return;
+  }
+
   const devices = await listDevices(false);
   const bootedList = devices.filter((d) => d.booted);
 
@@ -1196,8 +1210,26 @@ app.api('/api/health', async () => ({
 
 app.api('/api/viewer/sleep', async () => {
   viewerSleeping = true;
+  viewerSleepSetAt = Date.now();
   await serializeLifecycle(() => stopAllHelpers({ clearFrame: false }));
   return { ok: true, sleeping: true };
+}, 'POST');
+
+const handleViewerWake = async () => {
+  viewerSleepSetAt = 0;
+  touchViewerActivity({ countsAsUsage: false });
+  return { ok: true, sleeping: false };
+};
+app.api('/api/viewer/wake', handleViewerWake, 'POST');
+app.api('/api/wake', handleViewerWake, 'POST');
+
+// Keep VM alive for headless AI tool activity (screenshots/controls) without waking GPU viewer capture
+app.api('/api/usage/touch', async () => {
+  lastSimulatorUsageAt = Date.now();
+  if (sidecarLeaseId) {
+    await heartbeatLease({ leaseId: sidecarLeaseId, ttlMs: SIDECAR_LEASE_TTL_MS }).catch(() => {});
+  }
+  return { ok: true, lastSimulatorUsageAt };
 }, 'POST');
 
 app.api('/api/viewer/config', async (data) => {
@@ -1215,9 +1247,13 @@ app.api('/api/viewer/config', async (data) => {
 }, 'POST');
 
 app.api('/api/status', async (data) => {
-  // Background status polling keeps viewer alive, but does NOT reset idle simulator auto-shutdown timer
-  // unless user interacts or a simulator isn't booted yet.
-  touchViewerActivity({ countsAsUsage: false });
+  // Passive queries (e.g. headless AI tools) must NEVER wake a sleeping viewer or spawn GPU capture helpers.
+  const passive = data?.passive === '1' || data?.passive === 'true';
+  const inSleepGrace =
+    viewerSleeping && viewerSleepSetAt > 0 && Date.now() - viewerSleepSetAt < 2500;
+  if (!passive && !inSleepGrace) {
+    touchViewerActivity({ countsAsUsage: false });
+  }
   const forceDevices = data?.force === '1' || data?.force === 'true';
   const [devices, gate] = await Promise.all([
     listDevices(forceDevices),
@@ -1251,13 +1287,19 @@ app.api('/api/status', async (data) => {
       // Async trim rogue extra simulators without blocking status response
       enforceSingleBooted({ keepUdid: booted.udid }).then(() => invalidateDeviceCache()).catch(() => {});
     }
-    if (udidChanged) {
+    if (!passive && !viewerSleeping) {
+      if (udidChanged) {
+        resetDisplayState();
+        captureFailureCount = 0;
+        captureCircuitOpen = false;
+        await restartHelpersForBootedDevice();
+      } else {
+        ensureActiveHelpers(booted).catch(() => {});
+      }
+    } else if (udidChanged) {
       resetDisplayState();
       captureFailureCount = 0;
       captureCircuitOpen = false;
-      await restartHelpersForBootedDevice();
-    } else {
-      ensureActiveHelpers(booted).catch(() => {});
     }
     if (audioMuted && muteUdid && muteUdid !== booted.udid) {
       startMute(booted.udid).catch(() => {});
@@ -1268,7 +1310,9 @@ app.api('/api/status', async (data) => {
     if (!displaySyncInFlight) {
       syncDisplayState(booted.udid, booted.isFoldable, udidChanged).catch(() => {});
     }
-    maybePushCaptureTarget(booted.udid);
+    if (!passive && !viewerSleeping) {
+      maybePushCaptureTarget(booted.udid);
+    }
   } else {
     lastKnownBootedUdid = '';
     deviceOrientation = 'portrait';
@@ -1329,6 +1373,11 @@ app.api('/api/status', async (data) => {
 }, 'GET');
 
 app.api('/api/frame', async (data) => {
+  // Guard: never wake GPU capture helper when viewer is sleeping (prevents racing frame fetches
+  // right after /api/viewer/sleep from respawning the IOSurface capture daemon).
+  if (viewerSleeping) {
+    return new Response('', { status: 204, contentType: 'text/plain', headers: { 'Cache-Control': 'no-store' } });
+  }
   // Frame fetch keeps viewer streaming alive, but doesn't stop idle simulator auto-shutdown
   touchViewerActivity({ countsAsUsage: false });
   if (activeDeviceObj?.booted && !captureProc && !captureCircuitOpen) {
@@ -1418,7 +1467,12 @@ app.api('/api/input', async (data) => {
 }, 'POST');
 
 app.api('/api/device/boot', async (data) => {
-  touchViewerActivity();
+  const headless = Boolean(data?.headless);
+  if (headless) {
+    lastSimulatorUsageAt = Date.now();
+  } else {
+    touchViewerActivity();
+  }
   const udid = String(data?.udid || '').trim();
   if (!UDID_RE.test(udid)) {
     return { ok: false, error: 'Invalid device UDID' };
@@ -1448,7 +1502,7 @@ app.api('/api/device/boot', async (data) => {
 
   const acq = await acquireLease({
     owner: String(data?.owner || 'Sidecar 侧边栏'),
-    purpose: 'interactive-preview',
+    purpose: String(data?.purpose || 'interactive-preview'),
     udid,
     pid: process.pid,
     ttlMs: SIDECAR_LEASE_TTL_MS,
@@ -1478,7 +1532,9 @@ app.api('/api/device/boot', async (data) => {
   orientationUdid = '';
   deviceOrientation = 'portrait';
   resetDisplayState();
-  await restartHelpersForBootedDevice();
+  if (!headless && !viewerSleeping) {
+    await restartHelpersForBootedDevice();
+  }
   return {
     ok: true,
     udid,

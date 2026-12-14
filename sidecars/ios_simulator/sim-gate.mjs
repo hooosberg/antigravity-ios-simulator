@@ -582,14 +582,21 @@ export async function acquireLease({
         pruneState(state, now);
 
         const canForce = Boolean(force);
-        if (canForce && state.activeLease) {
+        // Warm handoff: a passive `sidecar` UI/tool lease must never deadlock a CLI `sim-gate run`
+        // command from the same machine (e.g. xcodebuild after AI booted simulator via sidecar).
+        const myIndex = ticketId ? state.queue.findIndex((q) => q.ticketId === ticketId) : -1;
+        const isSidecarWarmHandoff =
+          Boolean(state.activeLease) &&
+          state.activeLease.source === 'sidecar' &&
+          source !== 'sidecar' &&
+          (state.queue.length === 0 || myIndex === 0);
+        if ((canForce || isSidecarWarmHandoff) && state.activeLease) {
           state.activeLease = null;
         }
 
         // Strict FIFO check: if no active lease, either queue is empty or we are at head of queue
-        const myIndex = ticketId ? state.queue.findIndex((q) => q.ticketId === ticketId) : -1;
         const canAcquireNow =
-          !state.activeLease && (canForce || state.queue.length === 0 || myIndex === 0);
+          !state.activeLease && (canForce || isSidecarWarmHandoff || state.queue.length === 0 || myIndex === 0);
 
         if (canAcquireNow) {
           if (myIndex >= 0) {
