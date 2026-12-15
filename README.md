@@ -97,7 +97,7 @@ node sidecars/ios_simulator/test-sim-gate.mjs
 
 See [CHANGELOG.md](./CHANGELOG.md) for full details.
 
-- **v1.2.0 (Unreleased)**: Native MJPEG push stream (`GET /api/stream` with 256 KB backpressure frame-dropping and instant sleep teardown), native `<img id="screen-stream">` decoding pipeline (bypassing JS `Blob`/`createImageBitmap`/Canvas overhead with seamless Canvas fallback), dimension-cached `fitScreenCanvas()` eliminating per-frame forced reflow, and event-driven default frame rate raised from `20 fps` to `60 fps` (still auto-dropping to `0 fps` when static).
+- **v1.2.0** (2026-12-15): Native MJPEG push stream (`GET /api/stream` with 256 KB backpressure frame-dropping and instant sleep teardown), native `<img id="screen-stream">` decoding pipeline (bypassing JS `Blob`/`createImageBitmap`/Canvas overhead with seamless Canvas fallback), dimension-cached `fitScreenCanvas()` eliminating per-frame forced reflow, and event-driven default frame rate raised from `20 fps` to `60 fps` (still auto-dropping to `0 fps` when static).
 - **v1.1.0** (2026-12-15): Zero-idle viewer sleep/wake lifecycle (`/api/viewer/wake`, `/api/usage/touch`, `?passive=1` and `headless` mode preventing background GPU capture wakeup, `204` sleep guard on `/api/frame`, and idle `simctl` polling skip), standalone HTTP fallback + `/api/health`, external-lease-safe VM shutdown, and seamless `sim-gate` warm handoff from passive sidecar leases to CLI callers.
 - **v1.0.0** (2026-12-06): Initial open-source release with `IOSurface` live mirroring, Indigo HID touch/hardware injection, CoreAudio simulator mute, foldable `iPhone Duo` hinge support, and `sim-gate` FIFO traffic control.
 

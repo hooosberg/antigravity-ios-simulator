@@ -2,7 +2,7 @@
 
 All notable changes to `antigravity-ios-simulator` are documented in this file.
 
-## [Unreleased] (Next: v1.2.0)
+## [1.2.0] - 2026-12-15
 
 ### Performance & Rendering Pipeline (`389cd61`)
 - **Native MJPEG Push Stream (`GET /api/stream`)** (`sidecars/ios_simulator/main.mjs`):
