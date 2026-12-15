@@ -95,6 +95,9 @@ node sidecars/ios_simulator/test-sim-gate.mjs
 
 ## 版本更新记录
 
+完整更新明细见 [CHANGELOG.md](./CHANGELOG.md)。
+
+- **v1.2.0（待发布）**：新增原生 MJPEG 推流端点 `GET /api/stream`（单连接 `multipart/x-mixed-replace` 推帧、256KB 背压丢帧与休眠即时断流）；前端改由 `<img id="screen-stream">` 直连浏览器/WebKit 原生图像管线硬解渲染（绕过 JS `Blob`/`createImageBitmap`/Canvas 解码链路，旧宿主或旋转场景自动无感回退 Canvas），并为 `fitScreenCanvas()` 增加尺寸缓存消除每帧强制同步回流；事件驱动默认帧率上限由 `20 fps` 提升至 `60 fps`（静止画面仍自动回落 `0 fps`）。
 - **v1.1.0**（2026-12-15）：新增零空转休眠/唤醒生命周期（`/api/viewer/wake`、`/api/usage/touch`、支持 `?passive=1` 与 `headless` 无头工具调用不唤醒 GPU 捕获、`/api/frame` 休眠态 `204` 护栏以及空闲跳过 `simctl` 轮询）、独立 HTTP 兜底与 `/api/health` 健康探测、尊重外部租约的安全关机逻辑，以及 `sim-gate` 被动侧边栏租约向同机 CLI 的无缝热移交。
 - **v1.0.0**（2026-12-06）：首次开源发布，支持 `IOSurface` 无头实时投屏、Indigo HID 触控与按键注入、CoreAudio 模拟器独立静音、折叠屏 `iPhone Duo` 铰链控制与 `sim-gate` FIFO 交通管制。
 
