@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>iOS Simulator</title>
   <script src="./preload.js"></script>
-  <link rel="stylesheet" href="./styles.css?v=20261206v8" />
+  <link rel="stylesheet" href="./styles.css?v=20261215v9" />
 </head>
 <body>
   <div class="shell">
@@ -22,10 +22,10 @@
         <button id="rotate-btn" class="btn" type="button" title="Toggle portrait / landscape">Rotate</button>
         <button id="shot-btn" class="btn" type="button" title="Save screenshot to Desktop">Shot</button>
         <button id="mute-btn" class="btn" type="button" title="Mute simulator only (Mac audio unaffected)">Mute</button>
-        <select id="fps-select" class="fps-select" aria-label="Max FPS cap" title="Max FPS cap (20fps recommended for Apple Silicon; auto-drops to 0fps when static)">
-          <option value="60">60fps</option>
+        <select id="fps-select" class="fps-select" aria-label="Max FPS cap" title="Max FPS cap (60fps native-smooth; auto-drops to 0fps when static)">
+          <option value="60" selected>60fps</option>
           <option value="30">30fps</option>
-          <option value="20" selected>20fps</option>
+          <option value="20">20fps</option>
           <option value="15">15fps</option>
         </select>
         <span id="metrics" class="metrics">Idle</span>
@@ -63,11 +63,12 @@
         <div id="empty-sub" class="empty-sub">Single-instance traffic control enabled: click Boot or queue via sim-gate. Auto-shuts down on exit to keep RAM free.</div>
       </div>
       <div id="screen-wrap" class="screen-wrap hidden">
-        <canvas id="screen" class="screen" aria-label="iOS Simulator Screen"></canvas>
+        <img id="screen-stream" class="screen hidden" alt="iOS Simulator Screen" draggable="false" />
+        <canvas id="screen" class="screen hidden" aria-label="iOS Simulator Screen"></canvas>
       </div>
     </main>
   </div>
   <div id="toast" class="toast hidden" role="status"></div>
-  <script type="module" src="./app.js?v=20261206v8"></script>
+  <script type="module" src="./app.js?v=20261215v9"></script>
 </body>
 </html>

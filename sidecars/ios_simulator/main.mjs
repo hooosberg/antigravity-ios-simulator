@@ -49,6 +49,7 @@ class StandaloneSidecarApp {
       try {
         const url = new URL(req.url || '/', `http://${req.headers.host || '127.0.0.1'}`);
         const method = (req.method || 'GET').toUpperCase();
+        req.socket?.setNoDelay?.(true);
         if (method === 'GET' && url.pathname === '/preload.js') {
           res.writeHead(200, {
             'Content-Type': 'application/javascript; charset=utf-8',
@@ -93,7 +94,10 @@ class StandaloneSidecarApp {
             try { data = JSON.parse(raw); } catch { data = {}; }
           }
         }
-        const out = await handler(data, req);
+        const out = await handler(data, req, res);
+        if (res.headersSent || res.writableEnded) {
+          return;
+        }
         if (out instanceof Response || out instanceof StandaloneResponse) {
           const headers = { 'Content-Type': out.contentType || 'application/octet-stream', ...(out.headers || {}) };
           res.writeHead(out.status || 200, headers);
@@ -155,7 +159,7 @@ const VALID_ORIENTATIONS = new Set(['portrait', 'landscapeLeft', 'landscapeRight
 const VALID_DISPLAY_ROTATIONS = new Set(['rot0', 'rot90', 'rot180', 'rot270']);
 const DUO_CANDIDATE_ORIENTATIONS = ['portrait', 'landscape-left', 'landscape-right', 'pud'];
 const DUO_POSTURE_DEGREES = { closed: 0, close: 0, half: 90, open: 180, flat: 180 };
-const UI_VERSION = '2026-12-06-en-gate-v8';
+const UI_VERSION = '2026-12-15-mjpeg-v9';
 
 // Lifecycle & throttling constants (Tuned for Apple M1 16GB)
 const IDLE_SLEEP_MS = 20000;          // Stop helpers after 20s with no active viewer
@@ -173,7 +177,7 @@ let lastClientActivityAt = 0;
 let lastSimulatorUsageAt = Date.now();
 let viewerSleeping = true;
 let viewerSleepSetAt = 0;
-let preferredMaxFps = 20;             // M1 optimal default (user can raise to 30/60)
+let preferredMaxFps = 60;             // Event-driven capture: 60fps when active, 0fps when static
 let preferredMaxEdge = 640;           // M1 optimal default (30% less GPU/bandwidth than 760)
 let sidecarLeaseId = '';
 let autoShutdownInFlight = false;
@@ -204,6 +208,8 @@ let latestFrameAt = 0;
 let frameSeq = 0;
 const frameTimestamps = [];
 const frameWaiters = new Set();
+const mjpegClients = new Set();
+const MJPEG_BOUNDARY = 'simframe';
 
 let captureMeta = {
   deviceUDID: '',
@@ -277,7 +283,43 @@ function touchViewerActivity({ countsAsUsage = true } = {}) {
 
 function isViewerActive(now = Date.now()) {
   if (shuttingDownSidecar || viewerSleeping) return false;
+  if (mjpegClients.size > 0) return true;
   return lastClientActivityAt > 0 && now - lastClientActivityAt < IDLE_SLEEP_MS;
+}
+
+function writeMjpegFrameToClient(res, frameBuf) {
+  if (!res || res.writableEnded || res.destroyed || !frameBuf || frameBuf.length === 0) return;
+  // Drop frame if this client's socket buffer is backed up (prevents latency buildup)
+  if (res.writableLength > 256 * 1024) return;
+  try {
+    const header = `--${MJPEG_BOUNDARY}\r\nContent-Type: image/jpeg\r\nContent-Length: ${frameBuf.length}\r\n\r\n`;
+    res.write(header);
+    res.write(frameBuf);
+    res.write('\r\n');
+  } catch {
+    mjpegClients.delete(res);
+  }
+}
+
+function broadcastMjpegFrame(frameBuf) {
+  if (mjpegClients.size === 0 || !frameBuf) return;
+  for (const res of Array.from(mjpegClients)) {
+    if (res.writableEnded || res.destroyed) {
+      mjpegClients.delete(res);
+      continue;
+    }
+    writeMjpegFrameToClient(res, frameBuf);
+  }
+}
+
+function closeAllMjpegClients() {
+  if (mjpegClients.size === 0) return;
+  for (const res of Array.from(mjpegClients)) {
+    mjpegClients.delete(res);
+    try {
+      if (!res.writableEnded && !res.destroyed) res.end();
+    } catch {}
+  }
 }
 
 function getCurrentFps(now = Date.now()) {
@@ -724,6 +766,10 @@ function consumeCaptureChunks() {
   }
 
   if (gotFrame) {
+    if (mjpegClients.size > 0 && !viewerSleeping) {
+      lastClientActivityAt = Date.now();
+      broadcastMjpegFrame(latestFrame);
+    }
     notifyFrameWaiters();
   }
 }
@@ -1211,6 +1257,7 @@ app.api('/api/health', async () => ({
 app.api('/api/viewer/sleep', async () => {
   viewerSleeping = true;
   viewerSleepSetAt = Date.now();
+  closeAllMjpegClients();
   await serializeLifecycle(() => stopAllHelpers({ clearFrame: false }));
   return { ok: true, sleeping: true };
 }, 'POST');
@@ -1370,6 +1417,41 @@ app.api('/api/status', async (data) => {
     },
     devices,
   };
+}, 'GET');
+
+app.api('/api/stream', async (_data, req, res) => {
+  if (!res || typeof res.writeHead !== 'function') {
+    return new Response('MJPEG stream unsupported in current host SDK', {
+      status: 501,
+      contentType: 'text/plain',
+      headers: { 'Cache-Control': 'no-store' },
+    });
+  }
+  if (viewerSleeping || shuttingDownSidecar) {
+    return new Response('', { status: 204, contentType: 'text/plain', headers: { 'Cache-Control': 'no-store' } });
+  }
+  touchViewerActivity({ countsAsUsage: false });
+  if (activeDeviceObj?.booted && !captureProc && !captureCircuitOpen) {
+    ensureActiveHelpers(activeDeviceObj).catch(() => {});
+  }
+  req?.socket?.setNoDelay?.(true);
+  res.writeHead(200, {
+    'Content-Type': `multipart/x-mixed-replace; boundary=${MJPEG_BOUNDARY}`,
+    'Cache-Control': 'no-store, no-cache, must-revalidate',
+    Pragma: 'no-cache',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no',
+  });
+  mjpegClients.add(res);
+  const cleanup = () => {
+    mjpegClients.delete(res);
+  };
+  req?.on?.('close', cleanup);
+  res.on?.('close', cleanup);
+  res.on?.('error', cleanup);
+  if (latestFrame) {
+    writeMjpegFrameToClient(res, latestFrame);
+  }
 }, 'GET');
 
 app.api('/api/frame', async (data) => {

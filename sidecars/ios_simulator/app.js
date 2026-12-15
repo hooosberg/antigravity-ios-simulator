@@ -24,15 +24,21 @@ const duoAngleLabel = document.getElementById('duo-angle-label');
 const emptyState = document.getElementById('empty-state');
 const emptySub = document.getElementById('empty-sub');
 const screenWrap = document.getElementById('screen-wrap');
+const screenStream = document.getElementById('screen-stream');
 const screen = document.getElementById('screen');
 const screenCtx = screen.getContext('2d');
 const toastEl = document.getElementById('toast');
 
-const CLIENT_UI_VERSION = '2026-12-06-en-gate-v8';
-const FPS_STORAGE_KEY = 'ios_sim_max_fps';
+const CLIENT_UI_VERSION = '2026-12-15-mjpeg-v9';
+const FPS_STORAGE_KEY = 'ios_sim_max_fps_v2';
 const VALID_MAX_FPS = [15, 20, 30, 60];
 const M1_MAX_EDGE = 640;
-let maxFps = 20;
+let maxFps = 60;
+let mjpegSupported = Boolean(screenStream);
+let mjpegActive = false;
+let mjpegHasFrame = false;
+let serverFps = 0;
+let lastFitKey = '';
 let lastGateState = null;
 let pendingForceTakeoverUdid = '';
 try {
@@ -77,7 +83,7 @@ function updateMetricsText(now = performance.now()) {
     metrics.textContent = 'Idle';
     return;
   }
-  const fps = getDisplayFps(now);
+  const fps = mjpegActive ? serverFps : getDisplayFps(now);
   const parts = [];
   if (isFoldable) {
     parts.push(activeScreen === 'inner' ? 'Inner' : 'Cover');
@@ -131,11 +137,14 @@ function updateDuoControls() {
   duoSlider.disabled = disabled;
 }
 
-function fitScreenCanvas() {
+function fitScreenCanvas(force = false) {
   if (!screen.width || !screen.height) return;
   const availW = screenWrap.clientWidth;
   const availH = screenWrap.clientHeight;
   if (!availW || !availH) return;
+  const fitKey = `${screen.width}x${screen.height}:${availW}x${availH}:${isFoldable ? 1 : 0}:${activeScreen}`;
+  if (!force && fitKey === lastFitKey) return;
+  lastFitKey = fitKey;
   const scale = Math.min(availW / screen.width, availH / screen.height);
   const dispW = Math.max(1, Math.floor(screen.width * scale));
   const dispH = Math.max(1, Math.floor(screen.height * scale));
@@ -146,9 +155,77 @@ function fitScreenCanvas() {
 }
 
 if (typeof ResizeObserver !== 'undefined') {
-  new ResizeObserver(() => fitScreenCanvas()).observe(screenWrap);
+  new ResizeObserver(() => fitScreenCanvas(true)).observe(screenWrap);
 }
-window.addEventListener('resize', fitScreenCanvas);
+window.addEventListener('resize', () => fitScreenCanvas(true));
+
+function needsCanvasTransform() {
+  if (screenStream && screenStream.naturalWidth > 0 && screenStream.naturalHeight > 0) {
+    return activeCanvasTransformMode(screenStream.naturalWidth, screenStream.naturalHeight) !== 'rot0';
+  }
+  return deviceOrientation === 'portraitUpsideDown';
+}
+
+function stopMjpegStream() {
+  if (!mjpegActive && (!screenStream || !screenStream.getAttribute('src'))) return;
+  mjpegActive = false;
+  mjpegHasFrame = false;
+  if (screenStream) {
+    screenStream.removeAttribute('src');
+    screenStream.classList.add('hidden');
+  }
+}
+
+function startMjpegStream() {
+  if (!mjpegSupported || !screenStream || document.hidden || !bootedUdid || needsCanvasTransform()) {
+    stopMjpegStream();
+    return false;
+  }
+  screenStream.classList.toggle('inner-screen', isFoldable && activeScreen === 'inner');
+  if (mjpegActive) return true;
+  mjpegActive = true;
+  mjpegHasFrame = false;
+  screen.classList.add('hidden');
+  screenStream.classList.remove('hidden');
+  screenStream.src = `./api/stream?t=${Date.now()}`;
+  return true;
+}
+
+function syncStreamMode() {
+  if (!bootedUdid || document.hidden) {
+    stopMjpegStream();
+    return;
+  }
+  if (mjpegSupported && !needsCanvasTransform()) {
+    startMjpegStream();
+  } else {
+    stopMjpegStream();
+    screen.classList.remove('hidden');
+  }
+}
+
+if (screenStream) {
+  screenStream.addEventListener('load', () => {
+    if (!mjpegActive) return;
+    mjpegHasFrame = true;
+    emptyState.classList.add('hidden');
+    screenWrap.classList.remove('hidden');
+    if (needsCanvasTransform()) {
+      stopMjpegStream();
+      screen.classList.remove('hidden');
+    }
+  });
+  screenStream.addEventListener('error', () => {
+    if (!mjpegActive) return;
+    stopMjpegStream();
+    if (!mjpegHasFrame) {
+      mjpegSupported = false;
+    }
+    if (bootedUdid && !document.hidden) {
+      screen.classList.remove('hidden');
+    }
+  });
+}
 
 function activeCanvasTransformMode(bw, bh) {
   if (isFoldable) {
@@ -176,11 +253,13 @@ function renderBitmap(bmp) {
     targetH = bw;
   }
 
+  let sizeChanged = false;
   if (screen.width !== targetW || screen.height !== targetH) {
     screen.width = targetW;
     screen.height = targetH;
+    screen.style.aspectRatio = `${targetW} / ${targetH}`;
+    sizeChanged = true;
   }
-  screen.style.aspectRatio = `${targetW} / ${targetH}`;
 
   if (mode === 'rot270') {
     screenCtx.save();
@@ -203,7 +282,9 @@ function renderBitmap(bmp) {
   } else {
     screenCtx.drawImage(bmp, 0, 0);
   }
-  fitScreenCanvas();
+  if (sizeChanged || !lastFitKey) {
+    fitScreenCanvas();
+  }
 }
 
 function updatePowerButton() {
@@ -281,6 +362,7 @@ async function pollStatus() {
     const prevBootedUdid = bootedUdid;
     const prevScreen = activeScreen;
     bootedUdid = data.booted ? data.udid : '';
+    serverFps = Number(data.fps) || 0;
     audioMuted = Boolean(data.muted);
     isFoldable = Boolean(data.isFoldable);
     activeScreen = data.activeScreen || 'main';
@@ -299,6 +381,7 @@ async function pollStatus() {
       if (prevBootedUdid !== bootedUdid || prevScreen !== activeScreen) {
         lastFrameSeq = 0;
         lastDrawAt = 0;
+        stopMjpegStream();
       }
       dot.className = 'dot online';
       const nextOri = data.orientation || 'portrait';
@@ -311,6 +394,7 @@ async function pollStatus() {
         deviceOrientation = nextOri;
         displayRotation = nextRot;
       }
+      syncStreamMode();
 
       let dims = data.deviceName;
       const pxW = Number(data.pixelWidth) || nativePixelWidth;
@@ -325,6 +409,7 @@ async function pollStatus() {
       updateMetricsText();
     } else {
       dot.className = 'dot offline';
+      stopMjpegStream();
       if (lastBitmap) {
         lastBitmap.close();
         lastBitmap = null;
@@ -356,7 +441,7 @@ async function pollStatus() {
 
 async function pullFrameLoop() {
   while (true) {
-    if (!document.hidden && bootedUdid) {
+    if (!document.hidden && bootedUdid && !mjpegActive) {
       const minInterval = Math.floor(1000 / maxFps);
       const sinceDraw = performance.now() - lastDrawAt;
       if (lastDrawAt > 0 && sinceDraw < minInterval) {
@@ -372,6 +457,7 @@ async function pullFrameLoop() {
           lastBitmap = bmp;
           emptyState.classList.add('hidden');
           screenWrap.classList.remove('hidden');
+          screen.classList.remove('hidden');
           renderBitmap(bmp);
           if (prev) prev.close();
           const now = performance.now();
@@ -394,8 +480,8 @@ async function pullFrameLoop() {
   }
 }
 
-function normalizedPoint(ev) {
-  const rect = screen.getBoundingClientRect();
+function normalizedPoint(ev, targetEl = screen) {
+  const rect = targetEl.getBoundingClientRect();
   if (!rect.width || !rect.height) return null;
   const u = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
   const v = Math.max(0, Math.min(1, (ev.clientY - rect.top) / rect.height));
@@ -433,51 +519,57 @@ function flushPendingMove() {
   postJson('/api/input', { type: 'touch', phase: 'move', ...pt }).catch(() => {});
 }
 
-screen.addEventListener('pointerdown', (ev) => {
-  if (!bootedUdid) return;
-  ev.preventDefault();
-  screen.setPointerCapture(ev.pointerId);
-  pointerDown = true;
-  pendingMovePt = null;
-  clearTimeout(moveFlushTimer);
-  moveFlushTimer = null;
-  lastMoveSentAt = performance.now();
-  const pt = normalizedPoint(ev);
-  if (pt) postJson('/api/input', { type: 'touch', phase: 'down', ...pt }).catch(() => {});
-});
+function attachTouchSurface(el) {
+  if (!el) return;
+  el.addEventListener('pointerdown', (ev) => {
+    if (!bootedUdid) return;
+    ev.preventDefault();
+    try { el.setPointerCapture(ev.pointerId); } catch {}
+    pointerDown = true;
+    pendingMovePt = null;
+    clearTimeout(moveFlushTimer);
+    moveFlushTimer = null;
+    lastMoveSentAt = performance.now();
+    const pt = normalizedPoint(ev, el);
+    if (pt) postJson('/api/input', { type: 'touch', phase: 'down', ...pt }).catch(() => {});
+  });
 
-screen.addEventListener('pointermove', (ev) => {
-  if (!pointerDown || !bootedUdid) return;
-  const pt = normalizedPoint(ev);
-  if (!pt) return;
-  const now = performance.now();
-  const elapsed = now - lastMoveSentAt;
-  if (elapsed >= 16) {
+  el.addEventListener('pointermove', (ev) => {
+    if (!pointerDown || !bootedUdid) return;
+    const pt = normalizedPoint(ev, el);
+    if (!pt) return;
+    const now = performance.now();
+    const elapsed = now - lastMoveSentAt;
+    if (elapsed >= 16) {
+      clearTimeout(moveFlushTimer);
+      moveFlushTimer = null;
+      pendingMovePt = null;
+      lastMoveSentAt = now;
+      postJson('/api/input', { type: 'touch', phase: 'move', ...pt }).catch(() => {});
+    } else {
+      pendingMovePt = pt;
+      if (!moveFlushTimer) {
+        moveFlushTimer = setTimeout(flushPendingMove, 16 - elapsed);
+      }
+    }
+  });
+
+  const endTouchOnEl = (ev) => {
+    if (!pointerDown) return;
+    pointerDown = false;
     clearTimeout(moveFlushTimer);
     moveFlushTimer = null;
     pendingMovePt = null;
-    lastMoveSentAt = now;
-    postJson('/api/input', { type: 'touch', phase: 'move', ...pt }).catch(() => {});
-  } else {
-    pendingMovePt = pt;
-    if (!moveFlushTimer) {
-      moveFlushTimer = setTimeout(flushPendingMove, 16 - elapsed);
-    }
-  }
-});
+    const pt = normalizedPoint(ev, el) || { x: 0.5, y: 0.5 };
+    postJson('/api/input', { type: 'touch', phase: 'up', ...pt }).catch(() => {});
+  };
 
-function endTouch(ev) {
-  if (!pointerDown) return;
-  pointerDown = false;
-  clearTimeout(moveFlushTimer);
-  moveFlushTimer = null;
-  pendingMovePt = null;
-  const pt = normalizedPoint(ev) || { x: 0.5, y: 0.5 };
-  postJson('/api/input', { type: 'touch', phase: 'up', ...pt }).catch(() => {});
+  el.addEventListener('pointerup', endTouchOnEl);
+  el.addEventListener('pointercancel', endTouchOnEl);
 }
 
-screen.addEventListener('pointerup', endTouch);
-screen.addEventListener('pointercancel', endTouch);
+attachTouchSurface(screen);
+attachTouchSurface(screenStream);
 
 select.addEventListener('change', () => {
   if (!powerBusy) {
@@ -690,6 +782,7 @@ reconnectBtn.addEventListener('click', async () => {
     const res = await postJson('/api/device/restart');
     lastFrameSeq = 0;
     lastDrawAt = 0;
+    stopMjpegStream();
     showToast(res.ok ? 'Stream and touch reconnected' : 'Reconnect failed: ' + (res.error || 'Unknown error'));
     await pollStatus();
   } catch (err) {
@@ -788,14 +881,17 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     clearTimeout(statusPollTimer);
     statusPollTimer = null;
+    stopMjpegStream();
     postJson('/api/viewer/sleep', {}).catch(() => {});
   } else {
     syncViewerConfig();
+    syncStreamMode();
     runStatusPollCycle();
   }
 });
 
 window.addEventListener('pagehide', () => {
+  stopMjpegStream();
   postJson('/api/viewer/sleep', {}).catch(() => {});
 });
 
